@@ -1,8 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ListView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/panelList"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
-    android:divider="@null"
-    android:dividerHeight="0dp" />
+    android:background="#000000">
+
+    <ListView
+        android:id="@+id/panelList"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:divider="@null"
+        android:dividerHeight="0dp" />
+
+    <Button
+        android:id="@+id/soundToggle"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:background="#AA17171F"
+        android:padding="0dp"
+        android:textColor="#EDE8DC"
+        android:textSize="22sp" />
+
+</FrameLayout>
