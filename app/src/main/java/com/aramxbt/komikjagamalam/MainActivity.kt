@@ -1,12 +1,15 @@
 package com.aramxbt.komikjagamalam
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
@@ -15,7 +18,10 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
+import kotlin.concurrent.thread
 
 data class Episode(val folder: String, val title: String, val panels: List<String>)
 
@@ -45,6 +51,10 @@ object ComicData {
 }
 
 class HomeActivity : Activity() {
+
+    // Update yang menunggu izin pemasangan; dilanjutkan otomatis di onResume.
+    private var pendingUpdate: UpdateInfo? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
@@ -78,6 +88,101 @@ class HomeActivity : Activity() {
                 startActivity(intent)
             }
             container.addView(card)
+        }
+
+        // Cek pembaruan dari dalam aplikasi (gagal diam-diam bila offline)
+        checkForUpdate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Lanjutkan update yang tadi menunggu izin pemasangan dari Pengaturan.
+        val info = pendingUpdate
+        if (info != null && packageManager.canRequestPackageInstalls()) {
+            pendingUpdate = null
+            downloadAndInstall(info)
+        }
+    }
+
+    private fun checkForUpdate() {
+        thread {
+            val info = Updater.fetchInfo() ?: return@thread
+            if (info.versionCode > Updater.installedVersionCode(this)) {
+                runOnUiThread { if (!isFinishing) showUpdateDialog(info) }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(info: UpdateInfo) {
+        val msg = buildString {
+            append("Versi ${info.versionName} sudah tersedia.")
+            if (info.notes.isNotBlank()) append("\n\n").append(info.notes)
+            if (info.latestEpisode.isNotBlank()) {
+                append("\n\nEpisode terbaru: ").append(info.latestEpisode)
+            }
+            append("\n\nAplikasi diperbarui tanpa menghapus riwayat bacaanmu.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Versi baru tersedia")
+            .setMessage(msg)
+            .setPositiveButton("Update Sekarang") { _, _ -> startUpdate(info) }
+            .setNegativeButton("Nanti", null)
+            .show()
+    }
+
+    private fun startUpdate(info: UpdateInfo) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingUpdate = info
+            AlertDialog.Builder(this)
+                .setTitle("Izin pemasangan diperlukan")
+                .setMessage(
+                    "Android meminta izin satu kali agar Komik Jaga Malam boleh " +
+                        "memasang pembaruannya sendiri. Ketuk \"Buka Pengaturan\", " +
+                        "aktifkan \"Izinkan dari sumber ini\", lalu kembali ke sini — " +
+                        "unduhan akan lanjut otomatis."
+                )
+                .setPositiveButton("Buka Pengaturan") { _, _ ->
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(intent)
+                }
+                .setNegativeButton("Nanti", null)
+                .show()
+            return
+        }
+        downloadAndInstall(info)
+    }
+
+    private fun downloadAndInstall(info: UpdateInfo) {
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            setPadding(56, 32, 56, 16)
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Mengunduh pembaruan…")
+            .setView(bar)
+            .setCancelable(false)
+            .create()
+        dlg.show()
+        thread {
+            val file = Updater.download(this, info) { pct ->
+                runOnUiThread { bar.progress = pct }
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                dlg.dismiss()
+                if (file != null) {
+                    startActivity(Updater.installIntent(file))
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Unduhan gagal. Periksa koneksi, lalu coba lagi nanti.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 }
